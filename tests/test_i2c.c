@@ -282,7 +282,7 @@ static void test_bus_clear_frees_a_stuck_slave(void) {
     REQUIRE(i2c_master_submit(&r.m1, &t) == CL_OK);
     CHECK(!i2c_bus_run_until_idle(&r.bus, 5000)); /* the stuck bus of the test above */
     CHECK(!r.bus.sda);
-    /* UM10204 3.1.16: clock until SDA is released, then STOP. Wait for the slave's stretch. */
+    /* Clock until SDA is released, then STOP (this library's choice). Wait for the stretch. */
     r.m1.timeout_ticks = 2000;
     REQUIRE(i2c_master_bus_clear(&r.m1) == CL_OK);
     CHECK(i2c_master_bus_clear(&r.m1) == CL_ERR_BUSY); /* already running */
