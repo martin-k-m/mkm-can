@@ -22,6 +22,8 @@ jobs:
         run: make busoff-check
       - name: Lint
         run: make lint
+      - name: The mutation check can fail
+        run: make mutation-test
       - name: vcan interop (skips itself if the runner has no vcan)
         run: tools/vcan_demo.sh
 

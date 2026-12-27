@@ -59,6 +59,7 @@ cl_status_t i2c_master_submit(i2c_master_t *m, const i2c_txn_t *txn) {
     m->pending = CL_OK;
     m->busy = true;
     m->result = CL_OK;
+    m->clearing = false;
     m->state = I2C_M_WAIT_BUS;
     return CL_OK;
 }
@@ -75,6 +76,7 @@ cl_status_t i2c_master_bus_clear(i2c_master_t *m) {
     m->pending = CL_AGAIN; /* becomes CL_OK when SDA has been seen high */
     m->bit = 0U;           /* counts the clock pulses sent */
     m->waited = 0U;
+    m->clearing = true;
     m->state = I2C_M_BCLR_LOW;
     return CL_OK;
 }
@@ -242,6 +244,10 @@ static void master_step(i2c_master_t *m, bool sda, bool scl) {
                 break;
             }
         }
+        if (!m->sending && m->bit == 8U && !m->ack_to_send && !sda) {
+            master_finish(m, CL_ERR_ARB_LOST); /* my NACK, but another master says ACK */
+            break;
+        }
         if (m->sending && m->bit == 8U) {
             m->slave_acked = !sda;
         } else if (!m->sending && m->bit < 8U) {
@@ -310,9 +316,22 @@ static void master_step(i2c_master_t *m, bool sda, bool scl) {
         }
         m->pull_sda = false; /* STOP: SDA rises while SCL is high */
         m->pull_scl = false;
-        m->state = I2C_M_IDLE;
-        m->busy = false;
-        m->result = m->pending;
+        if (m->clearing) {
+            m->bit++; /* this was a clock pulse too */
+            m->state = I2C_M_BCLR_CHECK;
+            break;
+        }
+        master_finish(m, m->pending);
+        break;
+    case I2C_M_BCLR_CHECK:
+        if (sda) {
+            master_finish(m, CL_OK);
+        } else if (m->bit < 9U) {
+            m->pending = CL_AGAIN; /* no STOP: the slave holds SDA again, clock on */
+            m->state = I2C_M_BCLR_LOW;
+        } else {
+            master_finish(m, CL_ERR_BUSY);
+        }
         break;
     }
 }

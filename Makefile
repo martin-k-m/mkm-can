@@ -31,7 +31,7 @@ FW_FILES := $(wildcard firmware/*.c firmware/*.h firmware/boot/*.c firmware/boot
 ALL_H := $(wildcard include/canlite/*.h) $(wildcard drivers/*.h) $(wildcard models/*.h) $(wildcard boot/*.h) $(wildcard fuzz/*.h) tests/minitest.h
 
 .PHONY: all test test-plain lint nomalloc fuzz fuzz-replay fuzz-merge examples all-checks clean \
-        format coverage vcan-demo mutation
+        format coverage vcan-demo mutation mutation-test
 
 all: $(BUILD)/libcanlite.a
 
@@ -71,6 +71,9 @@ vcan-demo: $(BUILD)/vcan_demo
 
 mutation:
 	tools/mutation-check.sh
+# Can the mutation check itself fail?
+mutation-test:
+	python3 tests/test_mutation_check.py
 
 test-plain: $(BUILD)/libcanlite.a $(patsubst %.c,$(BUILD)/lib/%.o,$(TEST_SRC))
 	$(CC) $(patsubst %.c,$(BUILD)/lib/%.o,$(TEST_SRC)) $(BUILD)/libcanlite.a -o $(BUILD)/run_tests_plain
