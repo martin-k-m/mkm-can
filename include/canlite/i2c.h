@@ -192,9 +192,10 @@ void i2c_slave_init(i2c_slave_t *s, uint8_t addr7, const i2c_slave_ops_t *ops, v
  * address or length, CL_ERR_ARG for NULL buffers that are needed. */
 cl_status_t i2c_master_submit(i2c_master_t *m, const i2c_txn_t *txn);
 bool i2c_master_busy(const i2c_master_t *m);
-/* Bus clear: the recovery in the I2C-bus specification (UM10204, section 3.1.16,
- * "bus clear") for a slave that holds SDA low in the middle of a byte. The master
- * sends up to 9 clock pulses, stops as soon as SDA is high, then sends a STOP.
+/* Bus clear, for a slave that holds SDA low in the middle of a byte. The I2C-bus
+ * specification (UM10204, section 3.1.16, "Bus clear") asks only for nine clock
+ * pulses. Stopping early and sending a STOP is this library's own behaviour: the
+ * master sends up to 9 pulses, stops as soon as SDA is high, then sends a STOP.
  * A slave in the middle of a byte can pull SDA low again for the next bit, so that
  * there is no STOP. Then the clocking goes on; the STOP's clock counts as a pulse.
  * Result (i2c_master_result): CL_OK if SDA is high after the STOP, CL_ERR_BUSY if it

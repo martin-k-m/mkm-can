@@ -352,7 +352,7 @@ The unit test counts and the mutation check are from 26 Dec 2026, on a laptop (U
 
 | Check | Command | Result |
 |---|---|---|
-| Unit tests with ASan and UBSan | `make test` | 191 tests, 625,760 checks, 0 failures |
+| Unit tests with ASan and UBSan | `make test` | 192 tests, 625,770 checks, 0 failures |
 | Warnings | built with `-Wall -Wextra -Werror -Wpedantic -Wshadow -Wconversion -Wsign-conversion` and more | clean |
 | Static analysis | `make lint` | cppcheck, clang-tidy (bugprone, cert, clang-analyzer, ...) and clang-format all clean |
 | No heap | `make nomalloc` | no `malloc`, `calloc`, `realloc` or `free` symbols in the library objects |

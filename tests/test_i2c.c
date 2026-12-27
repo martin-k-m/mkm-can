@@ -367,6 +367,26 @@ static void test_bus_clear_gives_up_after_nine_pulses(void) {
     CHECK(i2c_master_bus_clear(NULL) == CL_ERR_ARG);
 }
 
+/* SDA is let go for the eighth pulse only, so the STOP's clock is the ninth and last. */
+static void test_bus_clear_fails_if_sda_is_low_after_the_stop(void) {
+    static rig_t r;
+    rig_init(&r, 100000);
+    r.m2.pull_sda = true;
+    unsigned scl_falls = 0;
+    REQUIRE(i2c_master_bus_clear(&r.m1) == CL_OK);
+    bool prev = r.bus.scl;
+    for (int i = 0; i < 400 && i2c_master_busy(&r.m1); i++) {
+        i2c_bus_tick(&r.bus);
+        scl_falls += (prev && !r.bus.scl) ? 1U : 0U;
+        prev = r.bus.scl;
+        r.m2.pull_sda = scl_falls != 8U;
+    }
+    CHECK(!i2c_master_busy(&r.m1));
+    CHECK(i2c_master_result(&r.m1) == CL_ERR_BUSY);
+    CHECK(scl_falls == 9U);
+    CHECK(!r.bus.sda && r.bus.scl);
+}
+
 static void test_bus_clear_on_a_free_bus_is_just_a_stop(void) {
     static rig_t r;
     rig_init(&r, 100000);
@@ -569,6 +589,7 @@ void run_i2c_tests(void) {
     RUN(test_bus_clear_frees_a_stuck_slave);
     RUN(test_bus_clear_ok_means_sda_is_free);
     RUN(test_bus_clear_gives_up_after_nine_pulses);
+    RUN(test_bus_clear_fails_if_sda_is_low_after_the_stop);
     RUN(test_bus_clear_on_a_free_bus_is_just_a_stop);
     RUN(test_two_masters_one_waits);
     RUN(test_arbitration_lowest_address_wins);
