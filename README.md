@@ -1,6 +1,6 @@
 # mkm-can
 
-## In two minutes
+## What it is
 
 CAN, ISO-TP, I2C and SPI in C, as firmware is written: a bus simulator, a register-level STM32F4 CAN driver, CAN worst-case timing analysis, and a bootloader with rollback for an emulated Cortex-M3 that gets its CAN frames over a UART (it is not joined to the STM32F4 driver). [tracelite](tracelite/) (C++20) checks CAN and I2C logs. **None of it has run on a board.** The numbers below are from CI and a laptop, 23 to 25 December 2026.
 
@@ -17,6 +17,45 @@ One bug the tests found: after bus-off, an ISO-TP send could end as success alth
 **Simulated:** the bus, the CAN controller, the flash chip and the boards. **Not done:** real hardware, real bus timing, interrupt latency, CAN-FD on the STM32 (the chip has none). See [docs/LIMITS.md](docs/LIMITS.md).
 
 Built with Claude Code (an AI coding assistant) under Martin Muskov's direction. [EXPLAIN.md](EXPLAIN.md) explains every part in plain words.
+
+## Use it in your own code
+
+This is not an installable package. The code calls the library `canlite`. `make` builds `build/libcanlite.a`, and the headers are in `include/canlite/`. Two nodes on the simulated bus:
+
+```c
+#include <stdio.h>
+
+#include "canlite/can_bus.h"
+
+int main(void) {
+    can_bus_t bus;
+    can_bus_init(&bus, 500000);
+    const int a = can_bus_add_node(&bus, false);
+    const int b = can_bus_add_node(&bus, false);
+
+    const can_frame_t tx = {.id = 0x123, .len = 2, .data = {0x11, 0x22}};
+    can_bus_send(&bus, a, &tx);
+    can_bus_run(&bus, 10); /* play the wire */
+
+    can_frame_t rx;
+    if (can_bus_recv(&bus, b, &rx) != CL_OK) {
+        return 1;
+    }
+    printf("node b got id %03X, %d bytes: %02X %02X\n", (unsigned)rx.id, rx.len, rx.data[0],
+           rx.data[1]);
+    return 0;
+}
+```
+
+Save it as `two_nodes.c` in the repository folder, then:
+
+```sh
+make
+gcc -std=c11 -Iinclude two_nodes.c build/libcanlite.a -o two_nodes && ./two_nodes
+# node b got id 123, 2 bytes: 11 22
+```
+
+The other starting points are `examples/` and the headers, which say what each function returns. The example leaves out most error checks.
 
 ## Two-minute demo
 
@@ -117,7 +156,7 @@ Firmware rules the code follows: no `malloc` anywhere in the library (checked by
 
 ## More commands
 
-Run these from the folder cloned above. You need `make`, `gcc` and Linux. `make rta` also needs `python3`. `make lint` needs `cppcheck`, `clang-tidy` and `clang-format`. `make fuzz` needs `clang`. The QEMU tests need the packages in [firmware/README.md](firmware/README.md). The vcan step needs a kernel with the `vcan` module and skips itself otherwise. Some runs are long: `bxcan-mutants` and `mutation` take a few minutes each (about 7 and 3 on the laptop).
+Run these from the folder cloned above. You need `make`, `gcc` and Linux. `make rta`, `rta-test`, `busoff-check`, `boot-check`, `bxcan-mutants`, `isotp-adversary-mutants`, `mutation` and `mutation-test` also need `python3`. `make lint` needs `cppcheck`, `clang-tidy` and `clang-format`. `make fuzz` needs `clang`. The QEMU tests need the packages in [firmware/README.md](firmware/README.md). The vcan step needs a kernel with the `vcan` module and skips itself otherwise. Some runs are long: `bxcan-mutants` and `mutation` take a few minutes each.
 
 ```sh
 make test             # unit tests, built with AddressSanitizer + UBSan
@@ -126,7 +165,7 @@ build/sensor_demo && build/waveforms i2c # I2C temperature sensor firmware loop 
 tools/vcan_demo.sh    # ISO-TP against the Linux kernel's ISO-TP on vcan0 (no root needed)
 ```
 
-More: `make rta` (CAN response time bounds against the bus), `make busoff-check` (bus-off recovery times against a second model), `make boot-check` (power cuts during a firmware update), `make lint` (cppcheck, clang-tidy, clang-format), `make fuzz-replay`, `make fuzz` (libFuzzer, needs clang), `make coverage`, `make nomalloc`, `make mutation`.
+More: `make rta` (CAN response time bounds against the bus), `make busoff-check` (bus-off recovery times against a second model), `make boot-check` (power cuts during a firmware update), `make lint` (cppcheck, clang-tidy, clang-format), `make fuzz-replay`, `make fuzz` (libFuzzer, needs clang), `make coverage`, `make nomalloc`, `make mutation`, `make mutation-test` (checks that `make mutation` can fail).
 
 ## What you will see
 
@@ -309,17 +348,17 @@ How it works, step by step: [EXPLAIN.md](EXPLAIN.md#a-firmware-update-that-survi
 
 ## How it is checked
 
-The unit test counts are from 25 Dec 2026. The mutation check ran on 23 Dec on a laptop (Ubuntu in WSL2). The line coverage was measured there on 24 Dec with gcc 15.2. The other rows ran there on 21 Dec with gcc 15.2, clang 21.1 and cppcheck 2.19. Details and exact numbers in [docs/QA.md](docs/QA.md).
+The unit test counts and the mutation check are from 26 Dec 2026, on a laptop (Ubuntu in WSL2). The line coverage was measured there on 24 Dec with gcc 15.2. The other rows ran there on 21 Dec with gcc 15.2, clang 21.1 and cppcheck 2.19. Details and exact numbers in [docs/QA.md](docs/QA.md).
 
 | Check | Command | Result |
 |---|---|---|
-| Unit tests with ASan and UBSan | `make test` | 189 tests, 625,746 checks, 0 failures |
+| Unit tests with ASan and UBSan | `make test` | 192 tests, 625,770 checks, 0 failures |
 | Warnings | built with `-Wall -Wextra -Werror -Wpedantic -Wshadow -Wconversion -Wsign-conversion` and more | clean |
 | Static analysis | `make lint` | cppcheck, clang-tidy (bugprone, cert, clang-analyzer, ...) and clang-format all clean |
 | No heap | `make nomalloc` | no `malloc`, `calloc`, `realloc` or `free` symbols in the library objects |
 | Line coverage | `make coverage` | 96.0% of 3,461 library lines |
 | Fuzzing the CAN decoder | `make fuzz-replay`, `make fuzz` | 122 recorded corpus files and 200,000 seeded inputs replayed; libFuzzer ran 1.6 million inputs in 46 seconds; no finding |
-| Mutation check | `make mutation` | 38 hand-made bugs, all caught by the unit tests |
+| Mutation check | `make mutation` | 38 hand-made bugs, each one compiles and is caught |
 | Real-kernel interop | `tools/vcan_demo.sh` | 22 ISO-TP runs against the Linux kernel's ISO-TP, both directions, classic and 64-byte frames: all pass |
 
 Two honest notes on those numbers. The mutation check uses bugs I chose, so it shows the tests notice these mistakes, nothing more. And one real bug was found along the way: AddressSanitizer caught a buffer overflow in the flash driver (a 260-byte page program was reading its answer into a 68-byte buffer) while the driver tests were being written. It is fixed, and the test stays.

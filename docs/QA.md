@@ -4,14 +4,14 @@ What was run, where, and what came out. Every number here was read off a real ru
 
 | What | Command | Result |
 |---|---|---|
-| Unit tests (ASan + UBSan, `-fno-sanitize-recover`) | `make test` | 189 tests, 625,746 checks, 0 failures (25 Dec) |
+| Unit tests (ASan + UBSan, `-fno-sanitize-recover`) | `make test` | 192 tests, 625,770 checks, 0 failures (26 Dec) |
 | Warnings as errors | part of every build | `-Wall -Wextra -Werror -Wpedantic -Wshadow -Wconversion -Wsign-conversion -Wstrict-prototypes -Wmissing-prototypes -Wcast-qual -Wundef -Wformat=2 -Wvla -Wnull-dereference -Wdouble-promotion -Wswitch-enum`, clean |
 | Static analysis and format | `make lint` | exit 0: cppcheck (warning, style, performance, portability), clang-tidy (bugprone, cert, clang-analyzer, misc, performance, portability, readability subset, warnings as errors), clang-format |
 | No heap in the library | `make nomalloc` | 17 objects (CI, 23 Dec), no `malloc`, `calloc`, `realloc`, `free`, `aligned_alloc`, `posix_memalign` or `strdup` symbols |
 | Line coverage by the unit tests | `make coverage` | 96.0% of 3,461 library lines (gcc 15.2 and gcov, 24 Dec) |
 | Fuzz corpus replay | `make fuzz-replay` | 122 recorded files and 200,000 seeded inputs, sanitizers on, no property broken |
 | libFuzzer | `make fuzz FUZZ_SECONDS=45` | 1,621,601 inputs in 46 seconds, no crash, no property broken |
-| Mutation check | `make mutation` | 38 mutants, 38 caught by the unit tests (8 were added on 23 Dec for bus-off recovery and the REC rule) |
+| Mutation check | `make mutation` | 38 mutants, 38 build and are caught (26 Dec; 8 were added on 23 Dec for bus-off recovery and the REC rule) |
 | Kernel interop | `tools/vcan_demo.sh` | raw frames: 6 of 6 arrive unchanged; ISO-TP against the Linux kernel's ISO-TP: 22 of 22 runs pass, ALL PASSED |
 | CI (GitHub Actions, ubuntu-latest) | push to main | test, nomalloc, fuzz-replay and lint pass; the vcan step prints SKIP there (no vcan module on that runner) |
 
@@ -202,3 +202,16 @@ Laptop (Ubuntu in WSL2). Nothing was run on a board.
 - `make test`: 189 tests, 625,746 checks, 0 failures. `make bxcan-test`: 64 tests, 581,915 checks, 0 failures.
 - `make boot-check`: the committed numbers did not change.
 - Found by review and not fixed: three power cuts during a trial use up the three tries ([LIMITS.md](LIMITS.md#firmware-update)).
+
+## 26 December 2026: two I2C results that were not true, and a mutation check that could not fail
+
+Laptop (Ubuntu in WSL2). Nothing was run on a board.
+
+| Bug | Failing test | Fix |
+|---|---|---|
+| `i2c_master_bus_clear` said `CL_OK` while SDA was still low: the slave pulled it down again for its next bit, so there was no STOP. In a sweep of 256 byte values and 119 stop points this was 3,076 of 9,216 stuck cases | `test_bus_clear_ok_means_sda_is_free` | the master looks at SDA after the STOP and clocks on |
+| Two masters reading one slave: the one that wanted fewer bytes sent NACK, did not notice the other's ACK, and both ended with `CL_OK`. The longer read got `80 7F FF` in place of `80 81 82` | `test_arbitration_at_the_nack_of_a_read` | NACK against ACK is lost arbitration |
+| `make mutation` counted a bug that did not compile as caught, and ended with success when a bug survived. Two of the 38 did not compile: `delimiter-unchecked` (its `\|\|` was read as a field separator) and `busoff-frames-not-counted` (an unused function) | `make mutation-test` | the script builds first, checks the unchanged code, and exits 1; both entries rewritten |
+
+The older "38 of 38" lines above include those two, which had not tested anything. Both are now built and caught.
+

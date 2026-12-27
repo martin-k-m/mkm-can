@@ -5,6 +5,8 @@
 # small deliberate bug in one file, and runs `make test` (and the fuzz replay, and
 # the vcan interop demo for ISO-TP bugs), and reports every check that fails. A
 # mutant is "caught" if at least one does. A mutant that nothing catches is a hole in the tests.
+# Exit status 1: a mutant survived, did not compile or did not apply, no mutant was run, or
+# the checks fail without any planted bug.
 #
 # These are bugs I chose by hand, not a random sample, so "all caught" shows the
 # tests are sensitive to these particular mistakes and nothing more.
@@ -21,7 +23,7 @@ MUTANTS='
 skip-crc-compare|src/can.c|if (got_crc != want_crc) {|if (got_crc != want_crc && 0) {
 stuff-after-six|src/can.c|if (e->run == 5U) {|if (e->run == 6U) {
 dlc-table-typo|src/can.c|20, 24, 32, 48, 64}|20, 24, 32, 48, 63}
-delimiter-unchecked|src/can.c|if (tail[0] != 1U || tail[2] != 1U) {|if (tail[0] != 1U) {
+delimiter-unchecked|src/can.c|tail[2] != 1U) {|0) {
 crc17-poly-typo|src/can.c|#define CRC17_POLY 0x1685BU|#define CRC17_POLY 0x1685AU
 fd-crc-width-boundary|src/can.c|(f.len <= 16U) ? 17U : 21U);|(f.len < 16U) ? 17U : 21U);
 stuff-bit-after-crc-ignored|src/can.c|TRY(dec_skip_stuff(&d)); /* a stuff bit may follow the last CRC bit */|(void)0;
@@ -51,16 +53,28 @@ busoff-127-groups|src/can_bus.c|#define RECOVERY_GROUPS 128U|#define RECOVERY_GR
 busoff-10-bit-groups|src/can_bus.c|#define RECOVERY_GROUP_BITS 11U|#define RECOVERY_GROUP_BITS 10U
 busoff-short-run-kept|src/can_bus.c|n->recovery_ns = 0U;\n        n->recovery_count++;|n->recovery_count++;
 busoff-split-idle-lost|src/can_bus.c|n->recovery_ns = total % group;|n->recovery_ns = 0U;
-busoff-frames-not-counted|src/can_bus.c|    recovery_frame_slot(bus);\n    return true;|    return true;
+busoff-frames-not-counted|src/can_bus.c|    recovery_frame_slot(bus);\n    return true;|    (void)recovery_frame_slot;\n    return true;
 busoff-recover-on-busy-bus|src/can_bus.c|other->tx_count > 0U) {|other->tx_count > 0U \&\& 0) {
 busoff-waiting-frame-skipped|src/can_bus.c|if (frames_waiting \&\& bus->now_ns < t_ns) {|if (frames_waiting \&\& 0) {
 rec-not-capped|src/can_bus.c|nd->rec = 127U;|nd->rec--;
 i2c-bus-clear-no-stop|src/i2c.c|m->state = I2C_M_STOP_SDA; /* SDA is free: finish with a STOP */|master_finish(m, CL_OK);
 '
 
-caught=0
-total=0
-missed=""
+copy_tree() {
+    rm -rf "$WORK/tree"
+    mkdir -p "$WORK/tree"
+    (cd "$ROOT" && tar --exclude=./build --exclude=./.git -cf - .) | (cd "$WORK/tree" && tar xf -)
+}
+
+# The checks must pass before a failure can mean anything.
+copy_tree
+if ! (cd "$WORK/tree" && make test fuzz-replay >"$WORK/make.log" 2>&1) ||
+    (cd "$WORK/tree" && tools/vcan_demo.sh "$WORK/vcan.log" 2>&1) | grep -q "SOME FAILED"; then
+    echo "the checks fail without a planted bug:"
+    grep -E "FAIL|error" "$WORK/make.log" | tail -20
+    exit 1
+fi
+
 printf '%s\n' "$MUTANTS" | while IFS='|' read -r name file find repl; do
     [ -z "$name" ] && continue
     if [ $# -gt 0 ]; then
@@ -68,9 +82,15 @@ printf '%s\n' "$MUTANTS" | while IFS='|' read -r name file find repl; do
         for n in "$@"; do [ "$n" = "$name" ] && wanted=1; done
         [ $wanted -eq 1 ] || continue
     fi
-    rm -rf "$WORK/tree"
-    mkdir -p "$WORK/tree"
-    (cd "$ROOT" && tar --exclude=./build --exclude=./.git -cf - .) | (cd "$WORK/tree" && tar xf -)
+    : >"$WORK/ran"
+    case "$repl" in
+    *'|'*)
+        echo "MUTANT $name: bad entry, '|' separates the fields"
+        : >"$WORK/failed"
+        continue
+        ;;
+    esac
+    copy_tree
     # \& in the table above is a literal & (the shell would otherwise read it as part of the line)
     find_t=$(printf '%s' "$find" | sed 's/\\&/\&/g')
     repl_t=$(printf '%s' "$repl" | sed 's/\\&/\&/g')
@@ -87,6 +107,13 @@ open(p, "w").write(s.replace(a, b))
 PY
     then
         echo "MUTANT $name: could not be applied"
+        : >"$WORK/failed"
+        continue
+    fi
+    # A bug that does not compile has tested nothing.
+    if ! (cd "$WORK/tree" && make build/san/run_tests build/fuzz_replay >/dev/null 2>&1); then
+        echo "MUTANT $name: DOES NOT BUILD"
+        : >"$WORK/failed"
         continue
     fi
     how=""
@@ -100,5 +127,11 @@ PY
         echo "MUTANT $name: caught by $how"
     else
         echo "MUTANT $name: NOT CAUGHT"
+        : >"$WORK/failed"
     fi
 done
+if [ ! -e "$WORK/ran" ]; then
+    echo "no mutant has that name"
+    exit 1
+fi
+[ ! -e "$WORK/failed" ]

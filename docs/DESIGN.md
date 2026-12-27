@@ -94,7 +94,7 @@ Generated (`build/waveforms i2c`): one tick per character.
   bit     6   5   4   3   2   1   0   W   A   7   6   5   4   3   2   1   0   A
 ```
 
-Arbitration needs no extra code. Two masters start in the same tick and both pull SDA. Each one checks, at the moment SCL is high, that SDA equals what it sent. The one that sent 1 and reads 0 has lost: it releases both wires and reports `CL_ERR_ARB_LOST`. Lower address wins, and with equal addresses the lower data byte wins (both are tested).
+Arbitration needs no extra code. Two masters start in the same tick and both pull SDA. Each one checks, at the moment SCL is high, that SDA equals what it sent. The one that sent 1 and reads 0 has lost: it releases both wires and reports `CL_ERR_ARB_LOST`. The same goes for two masters reading one slave: the one that sends NACK while the other sends ACK has lost. Lower address wins, and with equal addresses the lower data byte wins (both are tested).
 
 Timing: one SCL period is 4 ticks. At 100 kHz a tick is 2.5 us, so a byte with its ACK bit takes 36 ticks = 90 us (a test checks this). A slave that stretches the clock adds ticks.
 

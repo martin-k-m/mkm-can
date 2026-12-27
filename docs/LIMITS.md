@@ -47,8 +47,8 @@ It ran against a fake controller and in Renode, never on a chip or a real bus. R
 
 - 7-bit addresses only. No 10-bit addressing, general call, SMBus, high-speed mode or ultra-fast mode.
 - The model has no rise times, pull-up resistors, spike filters or setup and hold times. Everything is on a tick grid, and devices see wire levels from the previous tick.
-- A master that gives up in the middle of a byte (clock stretched past its timeout) leaves the slave holding SDA low. The bus stays stuck until the application calls `i2c_master_bus_clear`, which sends up to nine clock pulses and a STOP, as the I2C-bus specification describes (UM10204, "bus clear"; the section number is from memory). It does not happen by itself, and a slave that holds SDA low after nine pulses is reported as `CL_ERR_BUSY`.
-- Arbitration is tested for two masters starting in the same tick. Arbitration during a repeated START is not modelled.
+- A master that gives up in the middle of a byte (clock stretched past its timeout) leaves the slave holding SDA low. The bus stays stuck until the application calls `i2c_master_bus_clear`, which clocks SCL up to nine times. The I2C-bus specification asks only for those nine clocks (UM10204, section 3.1.16, "Bus clear"). Stopping as soon as SDA is high and then sending a STOP is this library's own behaviour. If the slave pulls SDA low again before the STOP, the clocking goes on. It does not happen by itself, and a slave that still holds SDA low after nine pulses is reported as `CL_ERR_BUSY`.
+- Arbitration is tested for two masters starting in the same tick. A repeated START or a STOP by one master while another is still sending data is not modelled.
 
 ## SPI
 
