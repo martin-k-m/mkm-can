@@ -298,6 +298,57 @@ static void test_bus_clear_frees_a_stuck_slave(void) {
     CHECK(r.d1.regs[0] == 0x01);
 }
 
+/* A master that restarts in the middle of a read leaves the slave driving SDA. After a bus clear
+ * that says CL_OK the wire must be free and the next read must work, whatever byte the slave was
+ * sending and wherever the master stopped. */
+static void test_bus_clear_ok_means_sda_is_free(void) {
+    unsigned stuck = 0;
+    unsigned cleared = 0;
+    unsigned worked = 0;
+    for (unsigned value = 0; value < 256U; value++) {
+        for (unsigned stop = 1; stop < 120U; stop++) {
+            regdev_t d;
+            memset(&d, 0, sizeof(d));
+            memset(d.regs, (int)value, sizeof(d.regs));
+            i2c_bus_t bus;
+            i2c_master_t m;
+            i2c_slave_t s;
+            uint8_t got[2] = {0, 0};
+            const i2c_txn_t t = txn(0x48, NULL, 0, got, 2);
+            (void)i2c_bus_init(&bus, 100000);
+            i2c_master_init(&m);
+            i2c_slave_init(&s, 0x48, &k_reg_ops, &d);
+            (void)i2c_bus_add_master(&bus, &m);
+            (void)i2c_bus_add_slave(&bus, &s);
+            (void)i2c_master_submit(&m, &t);
+            for (unsigned k = 0; k < stop && i2c_master_busy(&m); k++) {
+                i2c_bus_tick(&bus);
+            }
+            i2c_master_init(&m); /* the restart: both wires are let go */
+            for (unsigned k = 0; k < 4U; k++) {
+                i2c_bus_tick(&bus);
+            }
+            if (bus.sda) {
+                continue;
+            }
+            stuck++;
+            (void)i2c_master_bus_clear(&m);
+            (void)i2c_bus_run_until_idle(&bus, 1000);
+            if (i2c_master_result(&m) == CL_OK && bus.sda && bus.scl) {
+                cleared++;
+            }
+            (void)i2c_master_submit(&m, &t);
+            (void)i2c_bus_run_until_idle(&bus, 1000);
+            if (i2c_master_result(&m) == CL_OK && got[0] == value && got[1] == value) {
+                worked++;
+            }
+        }
+    }
+    CHECK(stuck > 0);
+    CHECK(cleared == stuck);
+    CHECK(worked == stuck);
+}
+
 static void test_bus_clear_gives_up_after_nine_pulses(void) {
     static rig_t r;
     rig_init(&r, 100000);
@@ -390,6 +441,23 @@ static void test_arbitration_inside_data(void) {
     CHECK(i2c_master_result(&r.m1) == CL_OK);
     CHECK(i2c_master_result(&r.m2) == CL_ERR_ARB_LOST); /* 0x1F sends a 1 where 0x0F sends 0 */
     CHECK(r.d1.regs[4] == 0x0F);
+}
+
+/* Two masters read the same slave at the same moment. The one that wants fewer bytes sends NACK
+ * while the other sends ACK: it reads 0 where it sent 1, so it has lost. */
+static void test_arbitration_at_the_nack_of_a_read(void) {
+    rig_t r;
+    rig_init(&r, 100000);
+    uint8_t one[1] = {0};
+    uint8_t three[3] = {0};
+    const i2c_txn_t a = txn(0x48, NULL, 0, one, 1);
+    const i2c_txn_t b = txn(0x48, NULL, 0, three, 3);
+    REQUIRE(i2c_master_submit(&r.m1, &a) == CL_OK);
+    REQUIRE(i2c_master_submit(&r.m2, &b) == CL_OK);
+    CHECK(i2c_bus_run_until_idle(&r.bus, 10000));
+    CHECK(i2c_master_result(&r.m1) == CL_ERR_ARB_LOST);
+    CHECK(i2c_master_result(&r.m2) == CL_OK);
+    CHECK(three[0] == 0xA0 && three[1] == 0xA1 && three[2] == 0xA2);
 }
 
 static void test_busy_bus_timeout(void) {
@@ -499,11 +567,13 @@ void run_i2c_tests(void) {
     RUN(test_nack_on_data);
     RUN(test_clock_stretching);
     RUN(test_bus_clear_frees_a_stuck_slave);
+    RUN(test_bus_clear_ok_means_sda_is_free);
     RUN(test_bus_clear_gives_up_after_nine_pulses);
     RUN(test_bus_clear_on_a_free_bus_is_just_a_stop);
     RUN(test_two_masters_one_waits);
     RUN(test_arbitration_lowest_address_wins);
     RUN(test_arbitration_inside_data);
+    RUN(test_arbitration_at_the_nack_of_a_read);
     RUN(test_busy_bus_timeout);
     RUN(test_submit_validation);
     RUN(test_random_register_traffic);
