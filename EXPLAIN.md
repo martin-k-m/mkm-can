@@ -71,7 +71,7 @@ The bus advances in **ticks**. In each tick:
 
 That is the whole model. START, ACK, stretching and arbitration all come out of it, because they are all consequences of "low wins".
 
-- **Master** (`master_step`): a state machine with 13 states. For one bit it goes `BIT_SETUP` (put the bit on SDA while SCL is low), `BIT_RISE` (let SCL go), `BIT_HIGH` (wait until SCL really is high, which is where clock stretching shows up, then read SDA), `BIT_FALL` (pull SCL low). If it sent a 1 but reads a 0 it has lost arbitration and lets go of both wires.
+- **Master** (`master_step`): a state machine with 13 states for a transaction and 5 more for a bus clear. For one bit it goes `BIT_SETUP` (put the bit on SDA while SCL is low), `BIT_RISE` (let SCL go), `BIT_HIGH` (wait until SCL really is high, which is where clock stretching shows up, then read SDA), `BIT_FALL` (pull SCL low). If it sent a 1 but reads a 0 it has lost arbitration and lets go of both wires.
 - **Slave** (`slave_step`): watches the wires, detects START, STOP, rising and falling SCL edges, and collects bits. After the 8th bit it asks your callbacks (`on_addr`, `on_write`, `on_read`) whether to ACK.
 - **Bus-busy detection**: a master decides the bus is busy from a START it has seen, not from the wire levels. Both wires are high in the middle of a byte too. A test (`test_two_masters_one_waits`) caught this bug while I was writing it.
 - **Monitor**: a passive decoder in the bus that turns the two wires back into events (START, address, data, STOP). It is what produces the text trace.
